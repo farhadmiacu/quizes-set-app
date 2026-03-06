@@ -1,0 +1,603 @@
+================================================================
+      QUIZ SET BUILDER — সম্পূর্ণ প্রজেক্ট ব্যাখ্যা (বাংলা)
+================================================================
+Framework  : Laravel 12
+Language   : PHP 8.4
+Database   : MySQL
+Auth       : Laravel Breeze (Blade / Dark stack)
+Server     : Laravel Herd (Windows, Nginx + PHP-FPM)
+================================================================
+
+
+════════════════════════════════════════════════════════════════
+১. প্রজেক্টের উদ্দেশ্য
+════════════════════════════════════════════════════════════════
+
+এই অ্যাপটি একটি "Quiz Set Builder"। অর্থাৎ —
+  • Admin লগইন করে প্রশ্নের Set তৈরি, সম্পাদনা ও মুছতে পারবেন।
+  • প্রতিটি Set-এ সর্বোচ্চ ২০০টি প্রশ্ন এবং প্রতিটি প্রশ্নে ২–৪টি
+    অপশন থাকতে পারবে।
+  • যেকোনো ব্যবহারকারী (লগইন ছাড়াও) পাবলিক Quiz পেজে গিয়ে
+    প্রশ্নের উত্তর দিতে পারবেন এবং স্কোর দেখতে পারবেন।
+
+
+════════════════════════════════════════════════════════════════
+২. ডেটাবেজ কাঠামো — Migrations
+════════════════════════════════════════════════════════════════
+
+ফাইল: database/migrations/
+
+──────────────────────────────────────────────────────────────
+২.১  question_sets টেবিল
+     ফাইল: 2026_03_06_000001_create_question_sets_table.php
+──────────────────────────────────────────────────────────────
+কলাম:
+  id          — অটো-ইনক্রিমেন্ট প্রাইমারি কী
+  name        — Set-এর নাম (string)
+  status      — 'published' অথবা 'draft' (enum, ডিফল্ট: draft)
+  sort_order  — সাজানোর ক্রম (integer, ডিফল্ট: 0)
+  created_at  — তৈরির সময়
+  updated_at  — আপডেটের সময়
+
+কাজ: প্রতিটি Quiz Set-এর মূল তথ্য এখানে জমা থাকে।
+
+──────────────────────────────────────────────────────────────
+২.২  questions টেবিল
+     ফাইল: 2026_03_06_000002_create_questions_table.php
+──────────────────────────────────────────────────────────────
+কলাম:
+  id               — প্রাইমারি কী
+  question_set_id  — question_sets টেবিলের সাথে ফরেইন কী
+                     (onDelete: cascade — Set মুছলে প্রশ্নও মুছে যাবে)
+  question_text    — প্রশ্নের টেক্সট (text)
+  sort_order       — প্রশ্নের ক্রম
+  created_at / updated_at
+
+কাজ: একটি Set-এর অধীনে সব প্রশ্ন এই টেবিলে থাকে।
+
+──────────────────────────────────────────────────────────────
+২.৩  options টেবিল
+     ফাইল: 2026_03_06_000003_create_options_table.php
+──────────────────────────────────────────────────────────────
+কলাম:
+  id           — প্রাইমারি কী
+  question_id  — questions টেবিলের সাথে ফরেইন কী
+                 (onDelete: cascade — প্রশ্ন মুছলে অপশনও মুছে যাবে)
+  option_text  — অপশনের টেক্সট (string)
+  is_correct   — এটি সঠিক উত্তর কি না (boolean, ডিফল্ট: false)
+  sort_order   — অপশনের ক্রম
+  created_at / updated_at
+
+কাজ: প্রতিটি প্রশ্নের অপশন (A/B/C/D) এখানে জমা থাকে।
+
+সম্পর্ক (Cascade Delete সারসংক্ষেপ):
+  QuestionSet মুছলে → সব Question মুছে যায়
+  Question মুছলে    → সব Option মুছে যায়
+
+
+════════════════════════════════════════════════════════════════
+৩. Models
+════════════════════════════════════════════════════════════════
+
+──────────────────────────────────────────────────────────────
+৩.১  QuestionSet — app/Models/QuestionSet.php
+──────────────────────────────────────────────────────────────
+$fillable = ['name', 'status', 'sort_order']
+  → এই তিনটি ফিল্ড mass assignment দিয়ে সেট করা যাবে।
+
+questions() → HasMany(Question)
+  → একটি Set-এর সব প্রশ্ন পাওয়া যাবে, sort_order অনুযায়ী সাজানো।
+  → ব্যবহার: $set->questions
+
+isPublished(): bool
+  → Set টি published কি না তা চেক করে।
+  → ব্যবহার: $set->isPublished() — true/false রিটার্ন করে।
+
+──────────────────────────────────────────────────────────────
+৩.২  Question — app/Models/Question.php
+──────────────────────────────────────────────────────────────
+$fillable = ['question_set_id', 'question_text', 'sort_order']
+
+questionSet() → BelongsTo(QuestionSet)
+  → প্রশ্নটি কোন Set-এর অন্তর্গত তা জানা যাবে।
+
+options() → HasMany(Option)
+  → একটি প্রশ্নের সব অপশন পাওয়া যাবে, sort_order অনুযায়ী।
+
+──────────────────────────────────────────────────────────────
+৩.৩  Option — app/Models/Option.php
+──────────────────────────────────────────────────────────────
+$fillable = ['question_id', 'option_text', 'is_correct', 'sort_order']
+
+$casts = ['is_correct' => 'boolean']
+  → is_correct ডেটাবেজে 0/1 হলেও PHP-এ সবসময় true/false হবে।
+
+question() → BelongsTo(Question)
+  → অপশনটি কোন প্রশ্নের অন্তর্গত তা জানা যাবে।
+
+
+════════════════════════════════════════════════════════════════
+৪. Routes — routes/web.php
+════════════════════════════════════════════════════════════════
+
+──────────────────────────────────────────────────────────────
+৪.১  পাবলিক রুট (লগইন ছাড়াই অ্যাক্সেসযোগ্য)
+──────────────────────────────────────────────────────────────
+
+GET /
+  → welcome.blade.php দেখায় (Laravel-এর ডিফল্ট হোম পেজ)
+
+GET /quiz/{questionSet}      নাম: quiz.show
+  → একটি Quiz Set লোড করে quiz/show.blade.php দেখায়।
+  → {questionSet} হলো Route Model Binding —
+    URL-এ আসা ID দিয়ে স্বয়ংক্রিয়ভাবে QuestionSet খুঁজে আনে।
+  → সাথে questions এবং options eager load করা হয়।
+
+──────────────────────────────────────────────────────────────
+৪.২  Breeze Auth রুট (require __DIR__.'/auth.php')
+──────────────────────────────────────────────────────────────
+
+GET  /login              → লগইন ফর্ম
+POST /login              → লগইন প্রক্রিয়া
+POST /logout             → লগআউট
+GET  /register           → রেজিস্ট্রেশন ফর্ম
+POST /register           → রেজিস্ট্রেশন প্রক্রিয়া
+GET  /forgot-password    → পাসওয়ার্ড রিসেট ফর্ম
+POST /forgot-password    → পাসওয়ার্ড রিসেট ইমেইল পাঠায়
+GET  /reset-password     → নতুন পাসওয়ার্ড সেট ফর্ম
+POST /reset-password     → নতুন পাসওয়ার্ড সংরক্ষণ
+GET  /verify-email       → ইমেইল ভেরিফিকেশন নোটিশ
+GET  /dashboard          → ড্যাশবোর্ড (auth + verified middleware)
+
+──────────────────────────────────────────────────────────────
+৪.৩  Profile রুট (middleware: auth)
+──────────────────────────────────────────────────────────────
+
+GET    /profile   → প্রোফাইল সম্পাদনা ফর্ম
+PATCH  /profile   → প্রোফাইল আপডেট
+DELETE /profile   → অ্যাকাউন্ট মুছে ফেলা
+
+──────────────────────────────────────────────────────────────
+৪.৪  Admin রুট (prefix: /admin, middleware: auth)
+──────────────────────────────────────────────────────────────
+
+GET /admin/
+  → admin.sets.index-এ redirect করে
+
+Route::resource('sets', QuestionSetController::class)
+  → এটি Laravel-এর Resource Route।
+  → .parameters(['sets' => 'questionSet']) দিলে URL-এ
+    {questionSet} ব্যবহার হয় (Route Model Binding-এর জন্য)।
+  → এই একটি লাইন নিচের ৭টি রুট তৈরি করে:
+
+    GET    /admin/sets              admin.sets.index    → সব Set দেখা
+    GET    /admin/sets/create       admin.sets.create   → নতুন Set ফর্ম
+    POST   /admin/sets              admin.sets.store    → নতুন Set সংরক্ষণ
+    GET    /admin/sets/{qSet}       admin.sets.show     → show (edit-এ redirect)
+    GET    /admin/sets/{qSet}/edit  admin.sets.edit     → সম্পাদনা ফর্ম
+    PUT    /admin/sets/{qSet}       admin.sets.update   → আপডেট সংরক্ষণ
+    DELETE /admin/sets/{qSet}       admin.sets.destroy  → মুছে ফেলা
+
+POST /admin/sets/{questionSet}/toggle-status   admin.sets.toggle-status
+  → Set-এর status published/draft টগল করে
+
+
+════════════════════════════════════════════════════════════════
+৫. Controller — QuestionSetController
+   ফাইল: app/Http/Controllers/Admin/QuestionSetController.php
+════════════════════════════════════════════════════════════════
+
+──────────────────────────────────────────────────────────────
+৫.১  index()
+──────────────────────────────────────────────────────────────
+রুট : GET /admin/sets
+কাজ : সব QuestionSet ডেটাবেজ থেকে এনে admin.sets.index view-এ পাঠায়।
+
+বিস্তারিত:
+  withCount('questions')
+    → প্রতিটি Set-এর সাথে questions_count কলাম যোগ করে
+      (কতটি প্রশ্ন আছে তা সহজে দেখানোর জন্য)।
+  with('questions.options')
+    → Set → Questions → Options সব একসাথে eager load করে
+      (N+1 query সমস্যা এড়ানোর জন্য)।
+  orderBy('sort_order'), orderByDesc('created_at')
+    → আগে sort_order অনুযায়ী, তারপর তৈরির সময় অনুযায়ী সাজানো।
+
+──────────────────────────────────────────────────────────────
+৫.২  create()
+──────────────────────────────────────────────────────────────
+রুট : GET /admin/sets/create
+কাজ : শুধু admin.sets.create view রিটার্ন করে (ফাঁকা ফর্ম দেখায়)।
+
+──────────────────────────────────────────────────────────────
+৫.৩  store(Request $request)
+──────────────────────────────────────────────────────────────
+রুট : POST /admin/sets
+কাজ : নতুন QuestionSet ডেটাবেজে সংরক্ষণ করে।
+
+ধাপে ধাপে কী হয়:
+
+ধাপ ১ — Validation:
+  'name'                       → আবশ্যক, সর্বোচ্চ ২৫৫ অক্ষর
+  'question_count'             → আবশ্যক, ১–২০০ এর মধ্যে integer
+  'status'                     → 'published' অথবা 'draft' হতে হবে
+  'questions'                  → array, কমপক্ষে ১টি প্রশ্ন থাকতে হবে
+  'questions.*.text'           → প্রতিটি প্রশ্নের টেক্সট আবশ্যক (max 1000)
+  'questions.*.options'        → প্রতিটি প্রশ্নে ২–৪টি অপশন থাকতে হবে
+  'questions.*.options.*.text' → প্রতিটি অপশনের টেক্সট আবশ্যক (max 500)
+  'questions.*.correct_option' → সঠিক অপশনের index (0, 1, 2 বা 3)
+
+ধাপ ২ — QuestionSet তৈরি:
+  QuestionSet::create(['name', 'status']) দিয়ে টেবিলে একটি রেকর্ড যোগ হয়।
+
+ধাপ ৩ — Loop করে প্রশ্ন তৈরি:
+  foreach ($validated['questions'] ...) → প্রতিটি প্রশ্নের জন্য:
+    • $set->questions()->create([...]) → question তৈরি
+    • $correctIndex = (int) $questionData['correct_option']
+      → কোন index-এর অপশনটি সঠিক তা নেওয়া হয়
+
+ধাপ ৪ — Loop করে অপশন তৈরি:
+  foreach ($questionData['options'] ...) → প্রতিটি অপশনের জন্য:
+    • is_correct = ($oIndex === $correctIndex)
+      → যদি এটি সঠিক অপশনের index হয় তাহলে true, নইলে false
+    • $question->options()->create([...]) → option সংরক্ষণ
+
+ধাপ ৫ — Redirect:
+  admin.sets.index-এ redirect + success flash message।
+
+──────────────────────────────────────────────────────────────
+৫.৪  show(QuestionSet $questionSet)
+──────────────────────────────────────────────────────────────
+রুট : GET /admin/sets/{questionSet}
+কাজ : সরাসরি edit পেজে redirect করে।
+      (Resource Route-এ show আলাদা পেজ দরকার নেই তাই)।
+
+──────────────────────────────────────────────────────────────
+৫.৫  edit(QuestionSet $questionSet)
+──────────────────────────────────────────────────────────────
+রুট : GET /admin/sets/{questionSet}/edit
+কাজ : একটি Set সম্পাদনার ফর্ম দেখায়।
+
+  $questionSet->load('questions.options')
+    → Set-এর সাথে সব প্রশ্ন ও অপশন eager load হয়।
+  admin.sets.edit view-এ $questionSet পাঠানো হয়।
+
+──────────────────────────────────────────────────────────────
+৫.৬  update(Request $request, QuestionSet $questionSet)
+──────────────────────────────────────────────────────────────
+রুট : PUT /admin/sets/{questionSet}
+কাজ : বিদ্যমান Set আপডেট করে।
+
+ধাপে ধাপে কী হয়:
+
+ধাপ ১ — Validation (store()-এর মতোই)
+
+ধাপ ২ — Set আপডেট:
+  $questionSet->update(['name', 'status'])
+
+ধাপ ৩ — পুরনো প্রশ্ন মুছে ফেলা:
+  $questionSet->questions()->delete()
+  → Cascade Delete-এর কারণে প্রশ্নের সব অপশনও মুছে যায়।
+  → এটি "delete and re-insert" কৌশল — সহজ ও নির্ভরযোগ্য।
+
+ধাপ ৪ — নতুন করে প্রশ্ন ও অপশন তৈরি (store()-এর মতোই)
+
+ধাপ ৫ — Redirect + success flash message।
+
+──────────────────────────────────────────────────────────────
+৫.৭  destroy(QuestionSet $questionSet)
+──────────────────────────────────────────────────────────────
+রুট : DELETE /admin/sets/{questionSet}
+কাজ : Set এবং Cascade Delete-এর কারণে সব প্রশ্ন ও অপশন মুছে ফেলে।
+
+──────────────────────────────────────────────────────────────
+৫.৮  toggleStatus(QuestionSet $questionSet)
+──────────────────────────────────────────────────────────────
+রুট : POST /admin/sets/{questionSet}/toggle-status
+কাজ : Set-এর status টগল করে (published ↔ draft)।
+
+  $questionSet->isPublished() ? 'draft' : 'published'
+  → বর্তমান status চেক করে উল্টো status সেট করা হয়।
+  → redirect()->back() → আগের পেজে ফিরে যায়।
+
+
+════════════════════════════════════════════════════════════════
+৬. Views (Blade Templates)
+════════════════════════════════════════════════════════════════
+
+──────────────────────────────────────────────────────────────
+৬.১  Admin Layout — resources/views/admin/layout.blade.php
+──────────────────────────────────────────────────────────────
+কাজ: সব Admin পেজের মূল কাঠামো (scaffold)।
+
+মূল অংশ:
+  • Google Font (Hind Siliguri) লোড হয়
+  • CSS variables দিয়ে dark theme (--bg, --surface, --accent ইত্যাদি)
+  • বাম পাশে fixed sidebar (২২০px):
+      - অ্যাপের নাম ও লোগো
+      - navigation লিংক (Sets, Dashboard)
+      - লগআউট বাটন
+  • উপরে top bar:
+      - পেজের শিরোনাম (@yield('title'))
+      - "+ নতুন Set" বাটন
+  • Flash messages: success/error alert দেখানোর জন্য
+  • @stack('styles') → child view CSS inject করতে পারে
+  • @yield('content') → child view-এর মূল content এখানে আসে
+  • @stack('scripts') → child view JavaScript inject করতে পারে
+
+──────────────────────────────────────────────────────────────
+৬.২  Sets Index — resources/views/admin/sets/index.blade.php
+──────────────────────────────────────────────────────────────
+রুট : GET /admin/sets
+কাজ : সব Quiz Set কার্ড আকারে দেখায়।
+
+মূল অংশ:
+  • Stats row: মোট Set, Published Set, Draft Set সংখ্যা
+  • Set Grid: প্রতিটি Set-এর জন্য একটি কার্ড:
+      - Set-এর নাম ও প্রশ্ন সংখ্যা
+      - Status badge (published = সবুজ, draft = হলুদ)
+      - Action বাটন: Quiz দেখুন / সম্পাদনা / ডিলিট / Status টগল
+  • Empty state: কোনো Set না থাকলে "কোনো Set নেই" বার্তা
+
+──────────────────────────────────────────────────────────────
+৬.৩  Create — resources/views/admin/sets/create.blade.php
+──────────────────────────────────────────────────────────────
+রুট : GET /admin/sets/create
+কাজ : নতুন Set তৈরির দুই-ধাপের ফর্ম।
+
+ধাপ ১ (Step 1):
+  • Set-এর নাম লেখার ফিল্ড
+  • প্রশ্ন সংখ্যা ইনপুট (১–২০০)
+  • Status নির্বাচন (published/draft)
+  • "পরের ধাপ →" বাটন
+  → JavaScript দিয়ে Step 1 লুকিয়ে Step 2 দেখানো হয়।
+
+ধাপ ২ (Step 2):
+  • JavaScript দিয়ে নির্ধারিত সংখ্যক প্রশ্নের ব্লক তৈরি হয়:
+      - প্রশ্নের টেক্সট ইনপুট
+      - ২–৪টি অপশন ইনপুট (প্রতিটির পাশে Radio button)
+      - Radio বাটন সিলেক্ট করলে hidden input-এ correct_option
+        index সংরক্ষিত হয়
+  • "← আগের ধাপ" ও "✅ সংরক্ষণ করুন" বাটন
+  • Validation ব্যর্থ হলে old() দিয়ে পূর্বের ডেটা ফিরিয়ে আনা হয়
+    loadFromOldData() JavaScript function-এর মাধ্যমে।
+
+──────────────────────────────────────────────────────────────
+৬.৪  Edit — resources/views/admin/sets/edit.blade.php
+──────────────────────────────────────────────────────────────
+রুট : GET /admin/sets/{questionSet}/edit
+কাজ : বিদ্যমান Set সম্পাদনার ফর্ম।
+
+মূল বিশেষত্ব:
+  • @php block-এ $editData তৈরি হয়:
+      - যদি old('questions') থাকে (validation fail হলে পুরনো ইনপুট)
+        তাহলে সেই ডেটা ব্যবহার হয়।
+      - নইলে ডেটাবেজের বর্তমান ডেটা ব্যবহার হয়।
+  • JavaScript দিয়ে এই $editData থেকে প্রশ্ন ব্লক রেন্ডার হয়।
+  • ফর্ম PUT method দিয়ে submit হয় (@method('PUT') hidden field)।
+
+──────────────────────────────────────────────────────────────
+৬.৫  Pagination — resources/views/admin/pagination.blade.php
+──────────────────────────────────────────────────────────────
+কাজ : Admin panel-এর pagination UI।
+      AppServiceProvider-এ Paginator::defaultView() দিয়ে
+      এটিকে default pagination view হিসেবে সেট করা আছে।
+
+──────────────────────────────────────────────────────────────
+৬.৬  Quiz Show — resources/views/quiz/show.blade.php
+──────────────────────────────────────────────────────────────
+রুট : GET /quiz/{questionSet}
+কাজ : পাবলিক Quiz পেজ — যেকেউ প্রশ্নের উত্তর দিতে পারবেন।
+
+মূল অংশ:
+
+  ক) CSS:
+     • Dark theme (CSS variables)
+     • Hind Siliguri font
+     • Question block, option card, feedback, navigation,
+       page dots, result screen-এর styles
+
+  খ) HTML কাঠামো:
+     • Back to Admin বাটন (শুধু লগইন করা ব্যবহারকারীর জন্য @auth)
+     • Quiz শিরোনাম ও মোট প্রশ্ন সংখ্যা
+     • Progress bar (কতটি প্রশ্নের উত্তর দেওয়া হয়েছে)
+     • #quizPages div (JavaScript দিয়ে পূর্ণ হয়)
+     • নেভিগেশন বাটন: ← আগের পাতা / পরের পাতা →
+     • Page dots (কোন পেজে আছি তা দেখানো)
+     • #resultScreen (শেষে স্কোর দেখানোর জন্য, শুরুতে লুকানো)
+
+  গ) @php block — $quizData তৈরি:
+     • ডেটাবেজের প্রশ্ন ও অপশন PHP array-তে রূপান্তর হয়।
+     • Arrow function (fn) ব্যবহার করা হয়নি কারণ Blade parser
+       @json() এর ভেতরে fn() চিনতে পারে না। তাই traditional
+       function() syntax ব্যবহার করা হয়েছে।
+
+  ঘ) JavaScript:
+
+     const ALL_QUESTIONS — সব প্রশ্নের array (@json দিয়ে PHP → JS)
+     const PER_PAGE = 50  — প্রতি পেজে ৫০টি প্রশ্ন
+     const TOTAL_PAGES    — মোট পেজ = ceil(TOTAL / PER_PAGE)
+
+     buildPages()
+       → সব পেজ একবারেই DOM-এ তৈরি করে (শুধু প্রথম পেজ দৃশ্যমান)।
+       → প্রতিটি পেজে PER_PAGE টি প্রশ্ন ব্লক থাকে।
+
+     buildQuestionBlock(i)
+       → i-তম প্রশ্নের HTML block তৈরি করে।
+       → প্রশ্ন নম্বর, টেক্সট, অপশন কার্ড ও feedback div তৈরি হয়।
+       → প্রতিটি অপশন কার্ডে click event listener যোগ হয়।
+
+     buildDots()
+       → পেজ সংখ্যা অনুযায়ী dot তৈরি হয় (active = cyan, done = সবুজ)।
+
+     handleAnswer(qIdx, optIdx)
+       → ব্যবহারকারী কোনো অপশনে ক্লিক করলে কাজ করে।
+       → answered[qIdx] = true করে (দ্বিতীয়বার উত্তর ঠেকায়)।
+       → সঠিক হলে score++ করে।
+       → সঠিক অপশন সবুজ, ভুল অপশন লাল করে।
+       → Feedback দেখায় (✅ সঠিক / ❌ ভুল)।
+       → updateProgress() ও updateNav() কল করে।
+
+     prevPage() / nextPage()
+       → পেজ পরিবর্তন করে।
+       → শেষ পেজে nextPage() → showResult() কল করে।
+
+     setPage(p)
+       → বর্তমান পেজ লুকায়, নতুন পেজ দেখায়।
+       → dot আপডেট করে।
+       → পেজের উপরে scroll করে।
+
+     updateNav()
+       → আগের পেজ না থাকলে "আগের পাতা" বাটন disabled।
+       → শেষ পেজে বাটনের লেখা "✅ শেষ করুন" হয়।
+
+     updateProgress()
+       → answered.filter(Boolean).length দিয়ে উত্তর দেওয়া সংখ্যা গোনে।
+       → Progress bar width ও লেবেল আপডেট করে।
+
+     showResult()
+       → Quiz পেজ ও নেভিগেশন লুকায়।
+       → conic-gradient দিয়ে স্কোর রিং তৈরি:
+           সবুজ অংশ = (score / total * 100)%
+           বাকি অংশ = ধূসর
+       → স্কোর ভগ্নাংশ ও শতকরা দেখায়।
+       → শতকরার উপর নির্ভর করে মোটিভেশনাল বার্তা:
+           ১০০% → 🎉 পারফেক্ট স্কোর!
+           ৭০%+  → 👏 চমৎকার করেছেন!
+           ৪০%+  → 👍 মোটামুটি ভালো!
+           বাকি  → 😔 আরও চেষ্টা করুন!
+
+     escHtml(str)
+       → User দেখানোর আগে HTML special characters escape করে
+         (XSS আক্রমণ প্রতিরোধের জন্য)।
+
+
+════════════════════════════════════════════════════════════════
+৭. Authentication — Laravel Breeze
+════════════════════════════════════════════════════════════════
+
+  • Blade stack, dark mode দিয়ে ইনস্টল করা হয়েছে।
+  • routes/auth.php → সব auth রুট এখানে।
+  • Admin পেজগুলো middleware(['auth']) দিয়ে রক্ষিত।
+  • Quiz পেজ পাবলিক (কোনো middleware নেই)।
+  • Profile সম্পাদনা Breeze-এর ProfileController দিয়ে হয়।
+
+
+════════════════════════════════════════════════════════════════
+৮. AppServiceProvider
+   ফাইল: app/Providers/AppServiceProvider.php
+════════════════════════════════════════════════════════════════
+
+  Paginator::defaultView('admin.pagination')
+  → Laravel-এর pagination links রেন্ডার করার সময় custom
+    admin.pagination view ব্যবহার হবে।
+  → এর ফলে Tailwind বা Bootstrap-এর পরিবর্তে প্রজেক্টের
+    নিজস্ব dark theme pagination দেখা যায়।
+
+
+════════════════════════════════════════════════════════════════
+৯. বিশেষ সমস্যা ও তাদের সমাধান
+════════════════════════════════════════════════════════════════
+
+──────────────────────────────────────────────────────────────
+৯.১  Route Parameter সমস্যা — UrlGenerationException
+──────────────────────────────────────────────────────────────
+সমস্যা:
+  Resource Route default parameter নাম হিসেবে 'set' ব্যবহার করে।
+  কিন্তু Route Model Binding-এ QuestionSet model খুঁজে পেতে
+  parameter নাম 'questionSet' হওয়া দরকার।
+
+সমাধান:
+  Route::resource(...)->parameters(['sets' => 'questionSet'])
+  → URL-এ এখন {questionSet} ব্যবহার হয়।
+
+──────────────────────────────────────────────────────────────
+৯.২  ২০০ প্রশ্ন সংরক্ষণ সমস্যা — max_input_vars
+──────────────────────────────────────────────────────────────
+সমস্যা:
+  PHP-এর ডিফল্ট max_input_vars = 1000।
+  ২০০ প্রশ্ন × ৪ অপশন = ৮০০+ input variable।
+  hidden fields সহ ১০০০ পার হয়ে যায়, তাই ডেটা কাটা পড়ে।
+
+সমাধান:
+  public/.user.ini ফাইল তৈরি করে:
+  max_input_vars = 5000
+  → Herd (PHP-FPM) restart দিলে এটি কার্যকর হয়।
+
+──────────────────────────────────────────────────────────────
+৯.৩  Blade ParseError — Quiz View
+──────────────────────────────────────────────────────────────
+সমস্যা:
+  @json() directive-এর ভেতরে PHP arrow function (fn() =>) লিখলে
+  Blade template engine parse error দেয়।
+
+সমাধান:
+  @php block-এ traditional function() syntax দিয়ে $quizData তৈরি
+  করা হয়েছে। তারপর @json($quizData) দিয়ে JavaScript-এ পাঠানো হয়।
+
+
+════════════════════════════════════════════════════════════════
+১০. ডেটার Flow (সম্পূর্ণ চিত্র)
+════════════════════════════════════════════════════════════════
+
+Admin Set তৈরির Flow:
+  ব্রাউজার [/admin/sets/create]
+    → create() → create.blade.php দেখায়
+  ব্যবহারকারী ফর্ম পূরণ করে Submit করেন
+    → [POST /admin/sets]
+    → store() → Validation → QuestionSet::create()
+    → foreach: Question::create() → foreach: Option::create()
+    → redirect /admin/sets + success message
+
+Quiz খেলার Flow:
+  ব্রাউজার [/quiz/4]
+    → Route Model Binding: QuestionSet::find(4) + load questions.options
+    → quiz.show view → @php block: PHP array → @json → JS
+    → buildPages(): DOM-এ প্রশ্ন রেন্ডার
+    → ব্যবহারকারী উত্তর দেন: handleAnswer() → feedback দেখায়
+    → nextPage(): পরের পেজ দেখায়
+    → শেষ পেজে "শেষ করুন": showResult() → স্কোর রিং দেখায়
+
+
+════════════════════════════════════════════════════════════════
+১১. ফাইল কাঠামো সারসংক্ষেপ
+════════════════════════════════════════════════════════════════
+
+app/
+  Http/Controllers/Admin/
+    QuestionSetController.php  ← সব CRUD + toggle logic
+  Models/
+    QuestionSet.php            ← Set model + relationships
+    Question.php               ← Question model
+    Option.php                 ← Option model + is_correct cast
+
+database/
+  migrations/
+    ..._create_question_sets_table.php
+    ..._create_questions_table.php
+    ..._create_options_table.php
+
+resources/views/
+  admin/
+    layout.blade.php           ← Sidebar + topbar layout
+    pagination.blade.php       ← Custom dark pagination
+    sets/
+      index.blade.php          ← Set list (cards)
+      create.blade.php         ← 2-step create form
+      edit.blade.php           ← Edit form with DB data
+  quiz/
+    show.blade.php             ← Public quiz (50/page)
+
+routes/
+  web.php                      ← সব routes
+  auth.php                     ← Breeze auth routes
+
+public/
+  .user.ini                    ← max_input_vars = 5000
+
+app/Providers/
+  AppServiceProvider.php       ← Custom pagination view
+
+================================================================
+                        — সমাপ্ত —
+================================================================
