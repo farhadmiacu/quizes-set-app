@@ -188,6 +188,30 @@
         margin-top: 24px; padding-top: 20px;
         border-top: 1px solid var(--border);
     }
+
+    .btn-add-question {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 20px;
+        background: var(--surface);
+        border: 2px dashed var(--accent);
+        border-radius: 12px;
+        padding: 14px;
+        width: 100%;
+        color: var(--accent);
+        font-family: 'Hind Siliguri', sans-serif;
+        font-size: 15px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all .2s;
+        justify-content: center;
+    }
+
+    .btn-add-question:hover {
+        background: var(--accent);
+        color: #fff;
+    }
 </style>
 @endpush
 
@@ -239,6 +263,11 @@
         <!-- Questions container -->
         <div id="questionsContainer"></div>
 
+        <!-- Add More Question Button -->
+        <button type="button" class="btn-add-question" onclick="addNewQuestion()">
+            ➕ আরেকটি Question যোগ করুন
+        </button>
+
         <div class="form-footer">
             <button type="submit" class="btn btn-primary" onclick="return validateForm()">
                 💾 Set আপডেট করুন
@@ -287,6 +316,27 @@
         });
         renderAllQuestions();
         document.getElementById('questionCountHidden').value = questions.length;
+    }
+
+    // ── Add More Question ─────────────────────────────────
+    function addNewQuestion() {
+        const qIndex = questions.length;
+        questions.push({ text: '', options: [{ text: '' }, { text: '' }], correctOption: -1 });
+
+        // Update hidden input to pass validation
+        const countInput = document.getElementById('questionCountHidden');
+        if (countInput) {
+            countInput.value = questions.length;
+        }
+
+        // Update sticky header count
+        const stickyCount = document.getElementById('stickyCount');
+        if (stickyCount) {
+            stickyCount.textContent = questions.length + ' টি question';
+        }
+
+        // Render newly added question
+        renderQuestion(qIndex);
     }
 
     function renderAllQuestions() {
